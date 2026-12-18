@@ -12,9 +12,6 @@
     </span>
     <span class="sm-hidden">{{ weatherData.weather.windpower }}&nbsp;级</span>
   </div>
-  <div class="weather" v-else>
-    <span>天气数据获取失败</span>
-  </div>
 </template>
 
 <script setup>
@@ -24,10 +21,13 @@ import {
   getLocation,
   getOpenMeteoWeather,
 } from "@/api";
-import { Error } from "@icon-park/vue-next";
 
 // 高德开发者 Key（仅覆盖中国大陆 IP 与中国城市）
 const mainKey = import.meta.env.VITE_WEATHER_KEY;
+
+// 天气缓存：避免每次刷新都请求定位接口
+const CACHE_KEY = "weather-cache";
+const CACHE_TTL = 10 * 60 * 1000; // 10 分钟
 
 // 天气数据
 const weatherData = reactive({
@@ -42,6 +42,37 @@ const weatherData = reactive({
     windpower: null, // 风力级别
   },
 });
+
+// 读取缓存
+const readCache = () => {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const { time, data } = JSON.parse(raw);
+    if (!time || !data?.adCode?.city || !data?.weather?.weather) return null;
+    return Date.now() - time < CACHE_TTL ? data : null;
+  } catch (error) {
+    return null;
+  }
+};
+
+// 写入缓存（无痕模式等场景写入失败直接忽略）
+const writeCache = () => {
+  try {
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        time: Date.now(),
+        data: {
+          adCode: { ...weatherData.adCode },
+          weather: { ...weatherData.weather },
+        },
+      }),
+    );
+  } catch (error) {
+    // 忽略
+  }
+};
 
 // WMO 天气代码 → 中文（open-meteo 使用 WMO 4677 编码）
 // https://open-meteo.com/en/docs
@@ -118,32 +149,32 @@ const getOpenMeteoData = async () => {
   return true;
 };
 
-// 获取天气数据：国内走高德，境外或高德无数据时回落 open-meteo
+// 获取天气数据：优先缓存，国内走高德，境外或高德无数据时回落 open-meteo
 const getWeatherData = async () => {
+  const cached = readCache();
+  if (cached) {
+    weatherData.adCode = cached.adCode;
+    weatherData.weather = cached.weather;
+    return;
+  }
+
   try {
-    if (await getAmapWeather()) return;
+    if (await getAmapWeather()) {
+      writeCache();
+      return;
+    }
   } catch (error) {
     console.warn("高德天气不可用，尝试 open-meteo：" + error);
   }
 
   try {
-    if (await getOpenMeteoData()) return;
+    if (await getOpenMeteoData()) {
+      writeCache();
+    }
   } catch (error) {
-    console.error("天气信息获取失败:" + error);
-    onError("天气信息获取失败");
+    // 静默失败：不弹提示，也不展示错误文案
+    console.warn("天气信息获取失败：" + error);
   }
-};
-
-// 报错信息
-const onError = (message) => {
-  ElMessage({
-    message,
-    icon: h(Error, {
-      theme: "filled",
-      fill: "#efefef",
-    }),
-  });
-  console.error(message);
 };
 
 onMounted(() => {
