@@ -31,9 +31,11 @@
 <script setup>
 import { getCurrentTime } from "@/utils/getTime";
 import { mainStore } from "@/store";
-import Music from "@/components/Music.vue";
 import Hitokoto from "@/components/Hitokoto.vue";
 import Weather from "@/components/Weather.vue";
+
+// 音乐播放器按需加载，未配置歌曲 ID 时不会拉取该 chunk
+const Music = defineAsyncComponent(() => import("@/components/Music.vue"));
 
 const store = mainStore();
 
