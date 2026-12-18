@@ -53,13 +53,13 @@ export const getHitokoto = async () => {
  * 天气
  */
 
-// 获取高德地理位置信息
+// 获取高德地理位置信息（仅覆盖中国大陆 IP）
 export const getAdcode = async (key) => {
   const res = await fetch(`https://restapi.amap.com/v3/ip?key=${key}`);
   return await res.json();
 };
 
-// 获取高德地理天气信息
+// 获取高德地理天气信息（仅覆盖中国城市）
 export const getWeather = async (key, city) => {
   const res = await fetch(
     `https://restapi.amap.com/v3/weather/weatherInfo?key=${key}&city=${city}`,
@@ -71,5 +71,31 @@ export const getWeather = async (key, city) => {
 // https://api.oioweb.cn/doc/weather/GetWeather
 export const getOtherWeather = async () => {
   const res = await fetch("https://api.oioweb.cn/api/weather/GetWeather");
+  return await res.json();
+};
+
+// 获取当前位置（免 Key，境外 IP 亦可定位）
+// https://ipwho.is/
+export const getLocation = async () => {
+  const res = await fetch("https://ipwho.is/");
+  const data = await res.json();
+  if (!data || data.success === false) {
+    throw new Error("定位失败");
+  }
+  return data;
+};
+
+// 获取 open-meteo 实时天气（全球覆盖、免 Key）
+// https://open-meteo.com/en/docs
+export const getOpenMeteoWeather = async (latitude, longitude) => {
+  const params = new URLSearchParams({
+    latitude: latitude,
+    longitude: longitude,
+    current: "temperature_2m,weather_code,wind_speed_10m,wind_direction_10m",
+    timezone: "auto",
+  });
+  const res = await fetch(
+    `https://api.open-meteo.com/v1/forecast?${params.toString()}`,
+  );
   return await res.json();
 };
