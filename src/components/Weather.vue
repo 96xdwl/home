@@ -18,10 +18,15 @@
 </template>
 
 <script setup>
-import { getAdcode, getWeather, getOtherWeather } from "@/api";
+import {
+  getAdcode,
+  getWeather,
+  getLocation,
+  getOpenMeteoWeather,
+} from "@/api";
 import { Error } from "@icon-park/vue-next";
 
-// 高德开发者 Key
+// 高德开发者 Key（仅覆盖中国大陆 IP 与中国城市）
 const mainKey = import.meta.env.VITE_WEATHER_KEY;
 
 // 天气数据
@@ -38,57 +43,91 @@ const weatherData = reactive({
   },
 });
 
-// 取出天气平均值
-const getTemperature = (min, max) => {
-  try {
-    // 计算平均值并四舍五入
-    const average = (Number(min) + Number(max)) / 2;
-    return Math.round(average);
-  } catch (error) {
-    console.error("计算温度出现错误：", error);
-    return "NaN";
-  }
+// WMO 天气代码 → 中文（open-meteo 使用 WMO 4677 编码）
+// https://open-meteo.com/en/docs
+const codeToText = (code) => {
+  const c = Number(code);
+  if (c === 0) return "晴";
+  if (c === 1) return "晴间多云";
+  if (c === 2) return "多云";
+  if (c === 3) return "阴";
+  if (c === 45 || c === 48) return "雾";
+  if (c >= 51 && c <= 57) return "毛毛雨";
+  if (c === 61 || c === 63) return "小雨";
+  if (c === 65) return "大雨";
+  if (c === 66 || c === 67) return "冻雨";
+  if (c >= 71 && c <= 75) return "雪";
+  if (c === 77) return "米雪";
+  if (c >= 80 && c <= 82) return "阵雨";
+  if (c === 85 || c === 86) return "阵雪";
+  if (c === 95) return "雷阵雨";
+  if (c === 96 || c === 99) return "雷阵雨伴冰雹";
+  return "未知";
 };
 
-// 获取天气数据
+// 风向角度 → 中文方位
+const degToDir = (deg) => {
+  const dirs = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"];
+  const index = Math.round((Number(deg) || 0) / 45) % 8;
+  return dirs[index] + "风";
+};
+
+// 风速（km/h）→ 风力等级（蒲福风级上限表）
+const windSpeedToPower = (speed) => {
+  const limits = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+  const value = Number(speed) || 0;
+  const index = limits.findIndex((limit) => value < limit);
+  return index === -1 ? 12 : index;
+};
+
+// 通道一：高德（中国大陆访问快，数据为国内气象台）
+const getAmapWeather = async () => {
+  if (!mainKey) return false;
+  const adCode = await getAdcode(mainKey);
+  // 境外 IP 时 province / city / adcode 均为空数组，此处会直接返回 false
+  if (adCode?.infocode !== "10000" || !adCode?.adcode) return false;
+  const result = await getWeather(mainKey, adCode.adcode);
+  const live = result?.lives?.[0];
+  if (!live) return false;
+  weatherData.adCode = { city: adCode.city, adcode: adCode.adcode };
+  weatherData.weather = {
+    weather: live.weather,
+    temperature: live.temperature,
+    winddirection: live.winddirection,
+    windpower: live.windpower,
+  };
+  return true;
+};
+
+// 通道二：open-meteo + ipwho.is（全球覆盖，免 Key，境外自动生效）
+const getOpenMeteoData = async () => {
+  const loc = await getLocation();
+  const result = await getOpenMeteoWeather(loc.latitude, loc.longitude);
+  const current = result?.current;
+  if (!current) throw new Error("open-meteo 未返回数据");
+  weatherData.adCode = {
+    city: loc.city || loc.region || "当前位置",
+    adcode: null,
+  };
+  weatherData.weather = {
+    weather: codeToText(current.weather_code),
+    temperature: Math.round(current.temperature_2m),
+    winddirection: degToDir(current.wind_direction_10m),
+    windpower: windSpeedToPower(current.wind_speed_10m),
+  };
+  return true;
+};
+
+// 获取天气数据：国内走高德，境外或高德无数据时回落 open-meteo
 const getWeatherData = async () => {
   try {
-    // 获取地理位置信息
-    if (!mainKey) {
-      console.log("未配置，使用备用天气接口");
-      const result = await getOtherWeather();
-      console.log(result);
-      const data = result.result;
-      weatherData.adCode = {
-        city: data.city.City || "未知地区",
-        // adcode: data.city.cityId,
-      };
-      weatherData.weather = {
-        weather: data.condition.day_weather,
-        temperature: getTemperature(data.condition.min_degree, data.condition.max_degree),
-        winddirection: data.condition.day_wind_direction,
-        windpower: data.condition.day_wind_power,
-      };
-    } else {
-      // 获取 Adcode
-      const adCode = await getAdcode(mainKey);
-      console.log(adCode);
-      if (adCode.infocode !== "10000") {
-        throw "地区查询失败";
-      }
-      weatherData.adCode = {
-        city: adCode.city,
-        adcode: adCode.adcode,
-      };
-      // 获取天气信息
-      const result = await getWeather(mainKey, weatherData.adCode.adcode);
-      weatherData.weather = {
-        weather: result.lives[0].weather,
-        temperature: result.lives[0].temperature,
-        winddirection: result.lives[0].winddirection,
-        windpower: result.lives[0].windpower,
-      };
-    }
+    if (await getAmapWeather()) return;
+  } catch (error) {
+    console.warn("高德天气不可用，尝试 open-meteo：" + error);
+  }
+
+  try {
+    if (await getOpenMeteoData()) return;
   } catch (error) {
     console.error("天气信息获取失败:" + error);
     onError("天气信息获取失败");
