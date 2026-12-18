@@ -10,7 +10,7 @@
         <section class="all" v-show="!store.setOpenState">
           <MainLeft />
           <MainRight v-show="!store.boxOpenState" />
-          <Box v-show="store.boxOpenState" />
+          <Box v-if="store.boxOpenState" />
         </section>
         <section class="more" v-show="store.setOpenState" @click="store.setOpenState = false">
           <MoreSet />
@@ -38,15 +38,18 @@ import { helloInit, checkDays } from "@/utils/getTime.js";
 import { HamburgerButton, CloseSmall } from "@icon-park/vue-next";
 import { mainStore } from "@/store";
 import { Icon } from "@vicons/utils";
+import { defineAsyncComponent } from "vue";
 import Loading from "@/components/Loading.vue";
 import MainLeft from "@/views/Main/Left.vue";
 import MainRight from "@/views/Main/Right.vue";
 import Background from "@/components/Background.vue";
 import Footer from "@/components/Footer.vue";
-import Box from "@/views/Box/index.vue";
-import MoreSet from "@/views/MoreSet/index.vue";
 import cursorInit from "@/utils/cursor.js";
 import config from "@/../package.json";
+
+// 非首屏面板按需加载，首屏不拉取这两块 chunk
+const Box = defineAsyncComponent(() => import("@/views/Box/index.vue"));
+const MoreSet = defineAsyncComponent(() => import("@/views/MoreSet/index.vue"));
 
 const store = mainStore();
 
